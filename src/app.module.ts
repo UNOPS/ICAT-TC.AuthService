@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { databaseConnection } from './config/database.config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -27,9 +28,7 @@ import { defaultThrottle } from './config/throttle.config';
     ThrottlerModule.forRoot([defaultThrottle]),
     TypeOrmModule.forRoot({
       type: 'mysql',
-      // host: process.env.DATABASE_HOST,
-      socketPath: process.env.SOCKET_PATH,
-      port: Number(process.env.DATABASE_PORT),
+      ...databaseConnection(),
       username: process.env.DATABASE_USER,
       password: process.env.DATABASE_PASSWORD,
       database: process.env.DATABASE_NAME,
