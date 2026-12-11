@@ -1,4 +1,4 @@
-import { Controller, Get, InternalServerErrorException, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { AppService } from './app.service';
 import { Public } from './auth/decorators/public.decorator';
@@ -26,31 +26,27 @@ export class AppController {
   @UseGuards(ProductionDisabledGuard)
   @Post('seed-all')
   async seedAll() {
-    try{
-      const MA_EMAIL = "admin@gmail.com";
+    const MA_EMAIL = "admin@gmail.com";
 
-      await this.roleService.seed();
-      await this.loginProfileService.seed();
-
+    await this.roleService.seed();
+    await this.loginProfileService.seed();
 
 
-      const lp = await this.loginProfileService.getByUserName(MA_EMAIL);
 
-      const vu = new ValidatedProfileDto();
-      vu.id = lp.id;
-      vu.roles = lp.userType;
-      vu.username = lp.userName;
+    const lp = await this.loginProfileService.getByUserName(MA_EMAIL);
 
-      const loginRes = await this.authService.login(vu);
-      
-      const token = `Bearer ${loginRes.accessToken}`
-      await this.addMasterAdmin(lp.id, MA_EMAIL, token);
-      await this.managementSeedService.seed(token);
+    const vu = new ValidatedProfileDto();
+    vu.id = lp.id;
+    vu.roles = lp.userType;
+    vu.username = lp.userName;
 
-      return "Done";
-    }catch(err){
-      throw new InternalServerErrorException(err);
-    }
+    const loginRes = await this.authService.login(vu);
+    
+    const token = `Bearer ${loginRes.accessToken}`
+    await this.addMasterAdmin(lp.id, MA_EMAIL, token);
+    await this.managementSeedService.seed(token);
+
+    return "Done";
   }
 
 
