@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { TypeOrmCrudService } from '@nestjsx/crud-typeorm';
 import { Repository } from 'typeorm';
 import { LoginProfile, ProfileStatus } from '../entities/loginProfile.entity';
@@ -94,19 +94,15 @@ export class LoginProfileService extends TypeOrmCrudService<LoginProfile> {
     return (await this.repo.save(dto));
   }
   async addLoginProfile(createLoginProfileDto: LoginProfile): Promise<LoginProfile> {
-    try {
-      if (!createLoginProfileDto.userType.id) {
-        createLoginProfileDto.userType
-        let newUserType = new UserType()
-        newUserType.id = 12;
-        createLoginProfileDto.userType = newUserType;
-      }
-
-      const lp = await this.loginProfileRepository.save(createLoginProfileDto);
-      return lp;
-    } catch (err) {
-      throw new InternalServerErrorException(err.message);
+    if (!createLoginProfileDto.userType.id) {
+      createLoginProfileDto.userType
+      let newUserType = new UserType()
+      newUserType.id = 12;
+      createLoginProfileDto.userType = newUserType;
     }
+
+    const lp = await this.loginProfileRepository.save(createLoginProfileDto);
+    return lp;
   }
 
   async markEmailAsConfirmed(email: string, salt: string, password: string) {

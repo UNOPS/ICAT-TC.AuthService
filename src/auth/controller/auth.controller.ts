@@ -1,4 +1,4 @@
-import { Controller, Request, Post, UseGuards, Body, Query, InternalServerErrorException } from '@nestjs/common';
+import { Controller, Request, Post, UseGuards, Body, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '../service/auth.service';
 import { AuthCredentialDto } from '../dto/auth.credential.dto';
@@ -17,6 +17,10 @@ import { ResetRes } from '../dto/resetRes.dto';
 import { ApiCreatedResponse } from '@nestjs/swagger';
 import { LoginProfileService } from 'src/login-profile/service/loginProfile.service';
 import { HttpService } from '@nestjs/axios';
+import { describeError, logStructured } from 'src/shared/structured-log';
+
+/** Bounds how long a hung AuditService can hold a fire-and-forget request open. */
+const AUDIT_LOG_TIMEOUT_MS = 10_000;
 
 @Controller('auth')
 export class AuthController {
@@ -173,14 +177,23 @@ export class AuthController {
         }
     }
 
-    log(body: any) {
-        try {
-            this.httpService.post(this.auditlogURL, body, {
-                headers: getServiceAuthHeaders(),
-            }).subscribe(rr => { })
-        } catch (err) {
-            throw new InternalServerErrorException(err);
-        }
+    /**
+     * Sends an audit entry to AuditService, fire-and-forget. A failure is only
+     * logged: an error no subscriber handles is rethrown by RxJS as an uncaught
+     * exception, which exits the Node process. The log entry leaves out the Axios
+     * config, which carries the service api-key header.
+     */
+    log(body: any): void {
+        this.httpService.post(this.auditlogURL, body, {
+            headers: getServiceAuthHeaders(),
+            timeout: AUDIT_LOG_TIMEOUT_MS,
+        }).subscribe({
+            error: (error) => logStructured('ERROR', 'Audit log entry could not be sent to AuditService', {
+                component: 'audit-log',
+                audit: { description: body?.description, actionStatus: body?.actionStatus },
+                error: describeError(error),
+            }),
+        });
     }
 
 }

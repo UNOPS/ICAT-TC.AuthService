@@ -1,4 +1,4 @@
-import { Controller, Request, Post, Get, Body, Patch, InternalServerErrorException, Delete, Query, HttpException, HttpStatus, Param, UseGuards } from '@nestjs/common';
+import { Controller, Request, Post, Get, Body, Patch, InternalServerErrorException, ConflictException, Delete, Query, HttpException, HttpStatus, Param, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Crud, CrudController, CrudRequest, Override, ParsedBody, ParsedRequest } from '@nestjsx/crud';
 import { LoginProfile } from '../entities/loginProfile.entity';
@@ -58,46 +58,34 @@ export class LoginProfileController implements CrudController<LoginProfile> {
 
   @Get('by-id')
   async getById(@Query('id') id: string) {
-    try {
-      const lp = await this.service.findOne({ where: { id: id } });
-      return lp;
-    } catch (err) {
-      throw new InternalServerErrorException(err);
-    }
+    const lp = await this.service.findOne({ where: { id: id } });
+    return lp;
   }
 
   @Get('get-by-role')
   async getByRole(@Query('role') role: string) {
-    try {
-      const roles = await this.roleService.findOne({ where: { code: role } })
-      const lp = await this.service.getByRole(roles)
-      return lp;
-    } catch (err) {
-      throw new InternalServerErrorException(err);
-    }
+    const roles = await this.roleService.findOne({ where: { code: role } })
+    const lp = await this.service.getByRole(roles)
+    return lp;
   }
 
   @Get('updateStatus')
   async updateStatus(@Query('role') id: string) {
-    try {
-      const lp = await this.service.findOne({ where: { id: id } })
+    const lp = await this.service.findOne({ where: { id: id } })
 
-      if (lp.status == 0) {
-        lp.status = -10;
-        this.service.update(lp.id, lp);
-        return lp;
-      }
-      if (lp.status == -10) {
-        lp.status = 0;
-        this.service.update(lp.id, lp);
-        return lp;
-      }
-
-
-
-    } catch (err) {
-      throw new InternalServerErrorException(err);
+    if (lp.status == 0) {
+      lp.status = -10;
+      await this.service.update(lp.id, lp);
+      return lp;
     }
+    if (lp.status == -10) {
+      lp.status = 0;
+      await this.service.update(lp.id, lp);
+      return lp;
+    }
+
+
+
   }
 
 
@@ -171,36 +159,28 @@ export class LoginProfileController implements CrudController<LoginProfile> {
       });
       return { status: 'created' };
     } catch (err) {
-      throw new InternalServerErrorException('Failed to sync user ' + dto?.username + ': ' + (err?.message ?? err));
+      throw new InternalServerErrorException(`Failed to sync user ${dto?.username}`, { cause: err });
     }
   }
 
   @Patch('update')
   async updateOneLoginProfile(@Body() dto: LoginProfile): Promise<LoginProfile> {
-    try {
-      const lp = await this.service.findOne({ where: { id: dto.id } });
-      if (lp.userName !== dto.userName) {
-        const isEmailTaken = await this.service.isEmailTaken(dto.userName);
-        if (isEmailTaken) {
-          throw new InternalServerErrorException("Email is already taken!!");
-        }
+    const lp = await this.service.findOne({ where: { id: dto.id } });
+    if (lp.userName !== dto.userName) {
+      const isEmailTaken = await this.service.isEmailTaken(dto.userName);
+      if (isEmailTaken) {
+        throw new ConflictException("Email is already taken!!");
       }
-      return await this.service.updateLoginProfile(dto);
-    } catch (err) {
-      throw new InternalServerErrorException(err);
     }
+    return await this.service.updateLoginProfile(dto);
   }
 
   @Delete('remove')
   async remove(@Query('id') id: string): Promise<LoginProfile> {
-    try {
-      const lp = await this.service.findOne({ where: { id: id } });
-      lp.status = RecordStatus.Deleted;
-      delete lp.password;
-      return await this.service.updateLoginProfile(lp);
-    } catch (err) {
-      throw new InternalServerErrorException(err);
-    }
+    const lp = await this.service.findOne({ where: { id: id } });
+    lp.status = RecordStatus.Deleted;
+    delete lp.password;
+    return await this.service.updateLoginProfile(lp);
   }
 
   @ServiceAuth()
@@ -228,12 +208,8 @@ export class LoginProfileController implements CrudController<LoginProfile> {
     @Query('id') id: string,
     @Query('profileState') profileState: string
   ) {
-    try {
-      const lp = await this.service.findOne({ where: { id: id } });
+    const lp = await this.service.findOne({ where: { id: id } });
 
-    } catch (err) {
-      throw new InternalServerErrorException(err);
-    }
   }
 
   @Public()
