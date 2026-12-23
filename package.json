@@ -50,7 +50,7 @@
     "http": "^0.0.1-security",
     "i": "^0.3.7",
     "moment": "^2.29.3",
-    "mysql2": "^3.6.0",
+    "mysql2": "^3.27.0",
     "nestjs-typeorm-paginate": "^4.0.4",
     "nodemailer": "^6.7.2",
     "passport": "^0.6.0",
