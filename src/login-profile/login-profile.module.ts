@@ -3,7 +3,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from 'src/auth/auth.module';
 import { ManagementModule } from 'src/management/management.module';
 import { LoginProfileController } from './controller/loginProfile.controller';
-import { RoleController } from './controller/role.controller';
 import { LoginProfile } from './entities/loginProfile.entity';
 import { UserType } from './entities/role.entity';
 import { LoginProfileService } from './service/loginProfile.service';
@@ -31,6 +30,6 @@ import { HttpModule, HttpService } from '@nestjs/axios';
   ],
   providers: [LoginProfileService, RoleService,JwtService,ConfigService,EmailService,EmailConfirmationService,HttpModule],
   exports: [LoginProfileService, RoleService],
-  controllers: [RoleController, LoginProfileController,EmailConfirmationController]
+  controllers: [LoginProfileController,EmailConfirmationController]
 })
 export class LoginProfileModule {}

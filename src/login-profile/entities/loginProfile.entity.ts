@@ -22,10 +22,11 @@ export class LoginProfile  extends BaseTrackingEntity{
     @Column({unique: true})
     userName: string; 
 
+    @Exclude({ toPlainOnly: true })
     @Column({default: null, nullable: true })
     password: string;
 
-    @Exclude()
+    @Exclude({ toPlainOnly: true })
     @Column({default: null, nullable: true })
     salt: string;
 
@@ -36,9 +37,11 @@ export class LoginProfile  extends BaseTrackingEntity{
     @Column({ default: ProfileStatus.Active })
     profileState: ProfileStatus;
 
+    @Exclude({ toPlainOnly: true })
     @Column({default: 0})
     otp: number;
 
+    @Exclude({ toPlainOnly: true })
     @Column({default: null, nullable: true })
     otpExpireAt: Date;
     @Column({default: null, nullable: true })

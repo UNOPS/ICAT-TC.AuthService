@@ -6,7 +6,7 @@ import * as bcript from 'bcrypt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ValidatedProfileDto } from 'src/shared/dto/validatedProfile.credential.dto';
 import { RoleService } from './role.service';
-import { LoginRole, UserType } from '../entities/role.entity';
+import { LoginRole } from '../entities/role.entity';
 import { RecordStatus } from 'src/shared/entities/base.tracking.entity';
 import { UserService } from 'src/management/service/user.service';
 import { CreateUserDto } from 'src/shared/dto/create-user.dto';
@@ -94,13 +94,6 @@ export class LoginProfileService extends TypeOrmCrudService<LoginProfile> {
     return (await this.repo.save(dto));
   }
   async addLoginProfile(createLoginProfileDto: LoginProfile): Promise<LoginProfile> {
-    if (!createLoginProfileDto.userType.id) {
-      createLoginProfileDto.userType
-      let newUserType = new UserType()
-      newUserType.id = 12;
-      createLoginProfileDto.userType = newUserType;
-    }
-
     const lp = await this.loginProfileRepository.save(createLoginProfileDto);
     return lp;
   }
@@ -153,24 +146,8 @@ export class LoginProfileService extends TypeOrmCrudService<LoginProfile> {
     return profile;
   }
 
-  async getByRole(role: UserType) {
-    let roles = [role.code]
-    let data = await this.repo
-      .createQueryBuilder("loginProfile")
-      .leftJoinAndSelect("loginProfile.roles", "role")
-      .where('role.code in (:...roles)', { roles })
-      .getMany()
-
-    return data.map(d => { return d.id })
-  }
-
-  async isUserAvailable(userName: string): Promise<any> {
-    let user = await this.repo.findOne({ where: { userName: userName } });
-    if (user) {
-      return user;
-    } else {
-      return user;
-    }
+  async isUserAvailable(userName: string): Promise<boolean> {
+    return this.isEmailTaken(userName);
   }
 
 }
