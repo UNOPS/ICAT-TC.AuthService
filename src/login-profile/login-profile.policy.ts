@@ -7,10 +7,8 @@ import { RecordStatus } from 'src/shared/entities/base.tracking.entity';
 import { LoginProfile } from './entities/loginProfile.entity';
 import { LoginRole, UserType } from './entities/role.entity';
 
-/** user_type row given to people who register themselves. */
 export const EXTERNAL_USER_TYPE_ID = 12;
 
-/** Roles that get the Users menu in MainWeb; MainService's changeStatus allows the same ones. */
 export const USER_MANAGER_ROLES: string[] = [
   LoginRole.MASTER_ADMIN,
   LoginRole.Country_Admin,
@@ -20,7 +18,6 @@ export const USER_MANAGER_ROLES: string[] = [
   LoginRole.Data_Collection_Team,
 ];
 
-/** The only fields a caller may choose when a login is created. */
 export interface NewLoginRequest {
   userName?: unknown;
   coutryId?: unknown;
@@ -39,10 +36,8 @@ function isMasterAdmin(profile: LoginProfile): boolean {
   return profile.userType?.code === LoginRole.MASTER_ADMIN;
 }
 
-/** Country Admins are created through PMU (syncuser); MainWeb's user form never offers either role. */
 const MASTER_ADMIN_ASSIGNED_ROLES: string[] = [LoginRole.MASTER_ADMIN, LoginRole.Country_Admin];
 
-/** Everyone but a Master Admin manages logins of their own country only, and never a Master Admin. */
 export function assertCanManage(actor: LoginProfile, target: LoginProfile): void {
   if (isMasterAdmin(actor)) {
     return;
@@ -52,14 +47,7 @@ export function assertCanManage(actor: LoginProfile, target: LoginProfile): void
   }
 }
 
-/**
- * Turns a create request into the login to save.
- *
- * With no user type it is a self-registration: always External, with no country
- * or institution. Any other type needs a signed-in user manager. Only the fields
- * below are copied: an `id` would overwrite an existing login, and `password` or
- * `isEmailConfirmed` would skip the e-mail check.
- */
+/** No user type means self-registration: always External. */
 export function buildNewLogin(
   request: NewLoginRequest,
   requestedType: UserType | null,

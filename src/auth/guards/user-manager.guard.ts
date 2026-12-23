@@ -2,11 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import { isActiveUserManager } from 'src/login-profile/login-profile.policy';
 import { LoginProfileService } from 'src/login-profile/service/loginProfile.service';
 
-/**
- * Lets through active user managers and sets `request.actor` to their login.
- * The role comes from the database, not the token, so a demoted or deactivated
- * admin loses access at once.
- */
+/** Checks the stored role, not the one in the token. */
 @Injectable()
 export class UserManagerGuard implements CanActivate {
   constructor(private readonly loginProfiles: LoginProfileService) {}

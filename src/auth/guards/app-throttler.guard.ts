@@ -6,8 +6,7 @@ export class AppThrottlerGuard extends ThrottlerGuard {
   protected async getTracker(req: Record<string, unknown>): Promise<string> {
     const forwarded = req['headers']?.['x-forwarded-for'];
     if (typeof forwarded === 'string' && forwarded.length > 0) {
-      // Cloud Run appends the caller's address last. Only that one is
-      // set by the platform, so the limits count by it.
+      // Cloud Run appends the caller's address last.
       return forwarded.split(',').pop().trim();
     }
 

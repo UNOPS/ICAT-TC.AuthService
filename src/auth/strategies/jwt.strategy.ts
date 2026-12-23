@@ -13,7 +13,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: any) {
-    // Invite links are signed with the same secret but carry only an email: they are not a login.
+    // Invite links carry only an email: they are not a login.
     if (!payload?.sub) {
       throw new UnauthorizedException();
     }

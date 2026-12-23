@@ -146,7 +146,6 @@ export class LoginProfileService extends TypeOrmCrudService<LoginProfile> {
     return profile;
   }
 
-  /** True when a login with this user name exists. */
   async isUserAvailable(userName: string): Promise<boolean> {
     return this.isEmailTaken(userName);
   }

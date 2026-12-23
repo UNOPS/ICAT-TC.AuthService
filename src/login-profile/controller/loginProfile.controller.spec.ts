@@ -34,7 +34,7 @@ describe('LoginProfileController over HTTP', () => {
 
   beforeAll(async () => {
     process.env.JWT_VERIFICATION_TOKEN_SECRET = SECRET;
-    // Read by the strategy's constructor and by passport, so loaded after the secret is set.
+    // Loaded after the secret is set.
     const { JwtStrategy } = await import('src/auth/strategies/jwt.strategy');
     const { JwtAuthGuard } = await import('src/auth/guards/jwt-auth.guard');
     const service = {

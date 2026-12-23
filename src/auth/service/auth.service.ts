@@ -13,12 +13,10 @@ import * as bcript from 'bcrypt';
 import { ConfigService } from '@nestjs/config';
 import { getServiceAuthHeaders } from 'src/auth/utils/api-key.util';
 
-/** `firstName` comes from the public forgot-password query, so it must not be able to add markup to our e-mail. */
 function escapeHtml(value: string): string {
   return String(value ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-/** How long after a correct OTP the new password can be set. */
 const RESET_WINDOW_MS = 10 * 60_000;
 
 @Injectable()
@@ -57,11 +55,6 @@ export class AuthService {
     }
   }
 
-  /**
-   * New access token with the same claims as a login, read again from the
-   * database: a deactivated user can't keep a session alive, and MainWeb and
-   * MainService need the `role`, country and institution claims.
-   */
   async refresh(refreshReq: RefreshReqRes, loginProfile: ValidatedProfileDto): Promise<RefreshReqRes> {
     await this.verifyRefreshToken(refreshReq.token, loginProfile.id);
     const user = await this.loginProfileService.getById(loginProfile.id);
@@ -73,7 +66,7 @@ export class AuthService {
   }
 
   private async buildPayload(user: LoginProfile) {
-    // Logins without a country (Master Admin, External) read country 1's sectors but get countryId 0.
+    // Logins without a country read country 1's sectors but get countryId 0.
     const countryId = user.coutryId || 1;
     const url = process.env.MAIN_HOST + '/country/country1?countryId=' + countryId;
     const response = await this.httpService.get(url, { headers: getServiceAuthHeaders() }).toPromise();
@@ -160,7 +153,6 @@ export class AuthService {
 
   async reset(username: string, pass: string) {
     const profile = await this.loginProfileService.getByUserName(username);
-    // A validated OTP is only good for a limited time.
     if (profile.profileState === ProfileStatus.OTPValidated && profile.otpExpireAt > new Date()) {
       profile.password = pass;
       profile.profileState = ProfileStatus.Active;

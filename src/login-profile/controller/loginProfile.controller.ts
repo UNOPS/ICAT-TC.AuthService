@@ -36,7 +36,6 @@ import {
   strictThrottle,
 } from 'src/config/throttle.config';
 
-// No @Crud() here: only the routes the apps use, each with its own access rule.
 @Controller('login-profile')
 export class LoginProfileController {
 
@@ -54,7 +53,7 @@ export class LoginProfileController {
     return await this.service.seed();
   }
 
-  /** Toggles a login between active and inactive. `role` is the login's id; MainWeb calls it like this. */
+  /** `role` is the login's id. */
   @UseGuards(UserManagerGuard)
   @Get('updateStatus')
   async updateStatus(
@@ -77,7 +76,6 @@ export class LoginProfileController {
     return lp;
   }
 
-  /** Public for self-registration (External users); any other user type needs a signed-in user manager. */
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
   @Throttle(strictThrottle)

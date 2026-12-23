@@ -22,7 +22,6 @@ export class LoginProfile  extends BaseTrackingEntity{
     @Column({unique: true})
     userName: string; 
 
-    // Never sent to a client; ClassSerializerInterceptor (app.module.ts) applies this to every response.
     @Exclude({ toPlainOnly: true })
     @Column({default: null, nullable: true })
     password: string;
