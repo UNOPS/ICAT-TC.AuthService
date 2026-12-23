@@ -1,7 +1,6 @@
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable } from '@nestjs/common';
-import { jwtConstants } from '../constants';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -13,7 +12,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: any) {   
-    return { id: payload.sub, username: payload.username, roles: payload.roles };
+  async validate(payload: any) {
+    // Invite links are signed with the same secret but carry only an email: they are not a login.
+    if (!payload?.sub) {
+      throw new UnauthorizedException();
+    }
+    return { id: payload.sub, username: payload.username, roles: payload.role };
   }
 }

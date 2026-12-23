@@ -1,17 +1,25 @@
 import { HttpService } from '@nestjs/axios';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { randomInt } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
-import { ProfileStatus } from 'src/login-profile/entities/loginProfile.entity';
+import { LoginProfile, ProfileStatus } from 'src/login-profile/entities/loginProfile.entity';
 import { LoginProfileService } from 'src/login-profile/service/loginProfile.service';
 import { LoginRes } from 'src/shared/dto/loginRes.dto';
 import { ValidatedProfileDto } from 'src/shared/dto/validatedProfile.credential.dto';
 import { EmailService } from 'src/shared/email.service';
 import { RecordStatus } from 'src/shared/entities/base.tracking.entity';
-import { jwtConstants } from '../constants';
 import { RefreshReqRes } from '../dto/refreshReqRes.dto';
 import * as bcript from 'bcrypt';
 import { ConfigService } from '@nestjs/config';
 import { getServiceAuthHeaders } from 'src/auth/utils/api-key.util';
+
+/** `firstName` comes from the public forgot-password query, so it must not be able to add markup to our e-mail. */
+function escapeHtml(value: string): string {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** How long after a correct OTP the new password can be set. */
+const RESET_WINDOW_MS = 10 * 60_000;
 
 @Injectable()
 export class AuthService {
@@ -37,73 +45,53 @@ export class AuthService {
     return this.jwtService.sign({ ...payload, refresh: true }, { expiresIn: process.env.JWT_REFRESH_EXPIRATION_TIME, secret: process.env.JWT_REFRESH_KEY });
   }
 
-  private async validate(token: string) {
-    const res = await this.jwtService.verifyAsync(token, { secret: process.env.JWT_REFRESH_KEY });
-    return true;
-  }
-
-  async refresh(refreshReq: RefreshReqRes, loginProfile: ValidatedProfileDto): Promise<RefreshReqRes> {
-    const isValid = await this.validate(refreshReq.token);
-    if (isValid) {
-      const payload = {
-        username: loginProfile.username,
-        sub: loginProfile.id,
-        roles: loginProfile.roles
-      };
-      refreshReq.token = this.getAcceesToken(payload)
-      return refreshReq;
-    } else {
+  private async verifyRefreshToken(token: string, loginProfileId: string): Promise<void> {
+    let payload: { sub?: string };
+    try {
+      payload = await this.jwtService.verifyAsync(token, { secret: process.env.JWT_REFRESH_KEY });
+    } catch {
+      throw new UnauthorizedException();
+    }
+    if (payload.sub !== loginProfileId) {
       throw new UnauthorizedException();
     }
   }
 
-  async login(loginProfile: ValidatedProfileDto): Promise<LoginRes> {
-
-
-    const user = await this.loginProfileService.findOne({ where: { userName: loginProfile.username } });
-    let conID = 0;
-    if (!user.coutryId) {
-      user.coutryId = 1;
-      user.insId = 1;
-      conID = 0;
+  /**
+   * New access token with the same claims as a login, read again from the
+   * database: a deactivated user can't keep a session alive, and MainWeb and
+   * MainService need the `role`, country and institution claims.
+   */
+  async refresh(refreshReq: RefreshReqRes, loginProfile: ValidatedProfileDto): Promise<RefreshReqRes> {
+    await this.verifyRefreshToken(refreshReq.token, loginProfile.id);
+    const user = await this.loginProfileService.getById(loginProfile.id);
+    if (!user || user.status !== RecordStatus.Active) {
+      throw new UnauthorizedException();
     }
-    else {
-      conID = user.coutryId
-    }
+    refreshReq.token = this.getAcceesToken(await this.buildPayload(user));
+    return refreshReq;
+  }
 
+  private async buildPayload(user: LoginProfile) {
+    // Logins without a country (Master Admin, External) read country 1's sectors but get countryId 0.
+    const countryId = user.coutryId || 1;
+    const url = process.env.MAIN_HOST + '/country/country1?countryId=' + countryId;
+    const response = await this.httpService.get(url, { headers: getServiceAuthHeaders() }).toPromise();
+    const sectors: { id: number }[] = response.data?.countrysector ?? [];
 
-
-    let fullUrl = process.env.MAIN_HOST + '/country/country1?countryId=' + user.coutryId;
-    let sec = new Array();
-    const country = await (await this.httpService.get(fullUrl, { headers: getServiceAuthHeaders() }).toPromise()).data;
-
-    if (country.countrysector.length > 0) {
-      for await (let s of country.countrysector) {
-        sec.push(s.id)
-      }
-    }
-
-
-    const payload = {
-      username: loginProfile.username,
-      sub: loginProfile.id,
-      role: loginProfile.roles,
-      countryId: conID,
-      insId: user.insId,
-      sectorId: sec,
+    return {
+      username: user.userName,
+      sub: user.id,
+      role: user.userType,
+      countryId: user.coutryId || 0,
+      insId: user.coutryId ? user.insId : 1,
+      sectorId: sectors.map((s) => s.id),
     };
+  }
 
-
-    if (user.isEmailConfirmed) {
-      return {
-        accessToken: this.getAcceesToken(payload),
-        refreshToken: this.getRefreshToken(payload),
-        loginProfileId: loginProfile.id,
-        roles: loginProfile.roles,
-        isEmailConfirmed: user.isEmailConfirmed
-      };
-    }
-    else {
+  async login(loginProfile: ValidatedProfileDto): Promise<LoginRes> {
+    const user = await this.loginProfileService.getById(loginProfile.id);
+    if (!user.isEmailConfirmed) {
       return {
         accessToken: '',
         refreshToken: '',
@@ -113,8 +101,14 @@ export class AuthService {
       };
     }
 
-
-
+    const payload = await this.buildPayload(user);
+    return {
+      accessToken: this.getAcceesToken(payload),
+      refreshToken: this.getRefreshToken(payload),
+      loginProfileId: loginProfile.id,
+      roles: loginProfile.roles,
+      isEmailConfirmed: user.isEmailConfirmed
+    };
   }
 
   async forgotPasswordRequest(userName: string, firstName: string): Promise<boolean> {
@@ -123,11 +117,11 @@ export class AuthService {
     const canReset = [ProfileStatus.Active, ProfileStatus.Resetting, ProfileStatus.OTPValidated].includes(profile.profileState);
     if (canReset && profile.status === RecordStatus.Active) {
       profile.profileState = ProfileStatus.Resetting;
-      profile.otp = this.getOTP(1000, 9999);
+      profile.otp = randomInt(100000, 1000000);
       profile.otpExpireAt = new Date(new Date().getTime() + 5 * 60000);
-      this.loginProfileService.update(profile.id, profile)
+      await this.loginProfileService.update(profile.id, profile)
 
-      let emailTemplate = ' <p>Dear ' + firstName + ',</p>' +
+      let emailTemplate = ' <p>Dear ' + escapeHtml(firstName) + ',</p>' +
         '<p>' +
         'You recently requested to reset the password for your account in TC toolkit. Here is your OTP : ' + profile.otp + '.' +
         '<br/><br/>If you did not request a password reset, please ignore this email. ' +
@@ -150,6 +144,7 @@ export class AuthService {
     if (profile.profileState === ProfileStatus.Resetting && profile.otp === otp && diff > 0) {
       profile.otp = 0;
       profile.profileState = ProfileStatus.OTPValidated;
+      profile.otpExpireAt = new Date(now.getTime() + RESET_WINDOW_MS);
       await this.loginProfileService.update(profile.id, profile);
       return { status: true, message: '' };
     } else {
@@ -165,7 +160,8 @@ export class AuthService {
 
   async reset(username: string, pass: string) {
     const profile = await this.loginProfileService.getByUserName(username);
-    if (profile.profileState === ProfileStatus.OTPValidated) {
+    // A validated OTP is only good for a limited time.
+    if (profile.profileState === ProfileStatus.OTPValidated && profile.otpExpireAt > new Date()) {
       profile.password = pass;
       profile.profileState = ProfileStatus.Active;
       await this.loginProfileService.updateLoginProfile(profile);
@@ -208,9 +204,5 @@ export class AuthService {
     }
 
     return false;
-  }
-
-  getOTP(min: number, max: number) {
-    return Math.floor(Math.random() * (max - min + 1) + min)
   }
 }

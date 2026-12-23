@@ -1,6 +1,19 @@
-import { Controller, Request, Post, Get, Body, Patch, InternalServerErrorException, ConflictException, Delete, Query, HttpException, HttpStatus, Param, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpException,
+  HttpStatus,
+  InternalServerErrorException,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Crud, CrudController, CrudRequest, Override, ParsedBody, ParsedRequest } from '@nestjsx/crud';
 import { LoginProfile } from '../entities/loginProfile.entity';
 import { LoginProfileService } from '../service/loginProfile.service';
 import { RecordStatus } from 'src/shared/entities/base.tracking.entity';
@@ -15,28 +28,17 @@ import { getServiceAuthHeaders } from 'src/auth/utils/api-key.util';
 import { ProductionDisabledGuard } from 'src/auth/guards/production-disabled.guard';
 import { ServiceAuth } from 'src/auth/decorators/service-auth.decorator';
 import { ServiceOnlyGuard } from 'src/auth/guards/service-only.guard';
+import { OptionalJwtAuthGuard } from 'src/auth/guards/optional-jwt-auth.guard';
+import { UserManagerGuard } from 'src/auth/guards/user-manager.guard';
+import { assertCanManage, buildNewLogin } from '../login-profile.policy';
 import {
   authThrottle,
   strictThrottle,
 } from 'src/config/throttle.config';
 
-
-
-@Crud({
-  model: {
-    type: LoginProfile,
-  },
-  query: {
-    join: {
-      roles: {
-        eager: true
-      }
-    },
-  },
-})
-
+// No @Crud() here: only the routes the apps use, each with its own access rule.
 @Controller('login-profile')
-export class LoginProfileController implements CrudController<LoginProfile> {
+export class LoginProfileController {
 
   constructor(
     public service: LoginProfileService,
@@ -46,61 +48,56 @@ export class LoginProfileController implements CrudController<LoginProfile> {
     private readonly userRepository: Repository<LoginProfile>,
   ) { }
 
-  get base(): CrudController<LoginProfile> {
-    return this;
-  }
-
   @UseGuards(ProductionDisabledGuard)
   @Post('seed')
   async seed() {
     return await this.service.seed();
   }
 
-  @Get('by-id')
-  async getById(@Query('id') id: string) {
-    const lp = await this.service.findOne({ where: { id: id } });
-    return lp;
-  }
-
-  @Get('get-by-role')
-  async getByRole(@Query('role') role: string) {
-    const roles = await this.roleService.findOne({ where: { code: role } })
-    const lp = await this.service.getByRole(roles)
-    return lp;
-  }
-
+  /** Toggles a login between active and inactive. `role` is the login's id; MainWeb calls it like this. */
+  @UseGuards(UserManagerGuard)
   @Get('updateStatus')
-  async updateStatus(@Query('role') id: string) {
-    const lp = await this.service.findOne({ where: { id: id } })
-
-    if (lp.status == 0) {
-      lp.status = -10;
-      await this.service.update(lp.id, lp);
-      return lp;
+  async updateStatus(
+    @Query('role') id: string,
+    @Request() request: { actor: LoginProfile },
+  ): Promise<LoginProfile> {
+    const lp = id ? await this.service.getById(id) : null;
+    if (!lp) {
+      throw new NotFoundException();
     }
-    if (lp.status == -10) {
-      lp.status = 0;
+    assertCanManage(request.actor, lp);
+
+    if (lp.status === RecordStatus.Active) {
+      lp.status = RecordStatus.InActive;
       await this.service.update(lp.id, lp);
-      return lp;
+    } else if (lp.status === RecordStatus.InActive) {
+      lp.status = RecordStatus.Active;
+      await this.service.update(lp.id, lp);
     }
-
-
-
+    return lp;
   }
 
-
+  /** Public for self-registration (External users); any other user type needs a signed-in user manager. */
   @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @Throttle(strictThrottle)
   @Post('createuser')
   async create(
-    @Body() createLoginProfileDto: LoginProfile): Promise<LoginProfile> {
+    @Body() dto: LoginProfile,
+    @Request() request: { user: { id: string } | null },
+  ): Promise<LoginProfile> {
     try {
-      const isEmailTaken = await this.service.isEmailTaken(createLoginProfileDto.userName);
+      const actor = request.user?.id ? await this.service.getById(request.user.id) : null;
+      const typeId = Number(dto?.userType?.id);
+      const type = typeId ? await this.roleService.findOne({ where: { id: typeId } }) : null;
+      const login = buildNewLogin(dto, type, actor);
+
+      const isEmailTaken = await this.service.isEmailTaken(login.userName);
       if (isEmailTaken) {
         throw new HttpException("Email is already taken!!", HttpStatus.BAD_REQUEST);
       }
-      const lp = await this.service.addLoginProfile(createLoginProfileDto);
-      let t = await this.emailConfirmationService.sendVerificationLink(createLoginProfileDto.userName);
+      const lp = await this.service.addLoginProfile(login);
+      await this.emailConfirmationService.sendVerificationLink(login.userName);
       return lp;
     } catch (err) {
       if (err instanceof HttpException) {
@@ -163,26 +160,6 @@ export class LoginProfileController implements CrudController<LoginProfile> {
     }
   }
 
-  @Patch('update')
-  async updateOneLoginProfile(@Body() dto: LoginProfile): Promise<LoginProfile> {
-    const lp = await this.service.findOne({ where: { id: dto.id } });
-    if (lp.userName !== dto.userName) {
-      const isEmailTaken = await this.service.isEmailTaken(dto.userName);
-      if (isEmailTaken) {
-        throw new ConflictException("Email is already taken!!");
-      }
-    }
-    return await this.service.updateLoginProfile(dto);
-  }
-
-  @Delete('remove')
-  async remove(@Query('id') id: string): Promise<LoginProfile> {
-    const lp = await this.service.findOne({ where: { id: id } });
-    lp.status = RecordStatus.Deleted;
-    delete lp.password;
-    return await this.service.updateLoginProfile(lp);
-  }
-
   @ServiceAuth()
   @UseGuards(ServiceOnlyGuard)
   @Post('admin-reset')
@@ -201,15 +178,6 @@ export class LoginProfileController implements CrudController<LoginProfile> {
   async adminDelete(@Query('id') id: string) {
     await this.service.hardDelete(id);
     return { status: true };
-  }
-
-  @Patch('chage-state')
-  async changeState(
-    @Query('id') id: string,
-    @Query('profileState') profileState: string
-  ) {
-    const lp = await this.service.findOne({ where: { id: id } });
-
   }
 
   @Public()
