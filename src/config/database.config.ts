@@ -1,6 +1,8 @@
 import { MysqlConnectionOptions } from 'typeorm/driver/mysql/MysqlConnectionOptions';
 
-type DatabaseConnection = Pick<MysqlConnectionOptions, 'socketPath' | 'host' | 'port' | 'ssl'>;
+type DatabaseConnection = Pick<MysqlConnectionOptions, 'socketPath' | 'host' | 'port' | 'ssl' | 'extra'>;
+
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1'];
 
 /**
  * How the service reaches MySQL.
@@ -21,9 +23,13 @@ export function databaseConnection(): DatabaseConnection {
   }
 
   const ca = process.env.DATABASE_SSL_CA?.replace(/\\n/g, '\n');
+  const host = process.env.DATABASE_HOST;
   return {
-    host: process.env.DATABASE_HOST,
+    host,
     port: Number(process.env.DATABASE_PORT) || 3306,
     ssl: ca ? { ca, rejectUnauthorized: true } : undefined,
+    // Without TLS, mysql2 refuses to fetch the server's RSA key, which a stock
+    // MySQL 8 login needs. On loopback nobody can swap that key.
+    extra: !ca && LOOPBACK_HOSTS.includes(host) ? { allowPublicKeyRetrieval: true } : undefined,
   };
 }
